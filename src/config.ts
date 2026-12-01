@@ -1,3 +1,9 @@
+import {
+  hasSessionScope,
+  parseAllowedCustomProperties,
+  parseAllowedSessionIds,
+} from './policy/scope.js';
+
 export const DEFAULT_EXTENSION_ID = '2d558935-686a-4bd0-9991-07539f5fe749';
 export const MIN_HTTP_BEARER_TOKEN_LENGTH = 32;
 export const DEFAULT_MAX_RESPONSE_BYTES = 10_485_760;
@@ -11,6 +17,10 @@ export type ServerConfig = {
   extensionId: string;
   origin?: string;
   allowedGroups: string[];
+  allowedCustomProperties: Record<string, string[]>;
+  allowedSessionIds: string[];
+  allowedNamePrefixes: string[];
+  allowUnscopedMutations: boolean;
   mode: ServerMode;
   enableCommands: boolean;
   timeoutMs: number;
@@ -97,6 +107,27 @@ export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ServerC
     );
   }
 
+  const allowedGroups = parseCsv(env.SCREENCONNECT_ALLOWED_GROUPS);
+  const allowedCustomProperties = parseAllowedCustomProperties(
+    env.SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES,
+  );
+  const allowedSessionIds = parseAllowedSessionIds(env.SCREENCONNECT_ALLOWED_SESSION_IDS);
+  const allowedNamePrefixes = parseCsv(env.SCREENCONNECT_ALLOWED_NAME_PREFIXES);
+  const allowUnscopedMutations = parseBool(env.SCREENCONNECT_ALLOW_UNSCOPED_MUTATIONS, false);
+
+  const scopeConfigured = hasSessionScope({
+    allowedGroups,
+    allowedCustomProperties,
+    allowedSessionIds,
+    allowedNamePrefixes,
+  });
+
+  if (mode !== 'read' && !scopeConfigured && !allowUnscopedMutations) {
+    throw new Error(
+      `SCREENCONNECT_MODE=${mode} requires a session scope allowlist (set SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES, SCREENCONNECT_ALLOWED_SESSION_IDS, SCREENCONNECT_ALLOWED_NAME_PREFIXES, or SCREENCONNECT_ALLOWED_GROUPS) to prevent cross-tenant changes. To explicitly allow unscoped mutations across all sessions, set SCREENCONNECT_ALLOW_UNSCOPED_MUTATIONS=true.`,
+    );
+  }
+
   const transportRaw = (env.MCP_TRANSPORT ?? 'stdio').trim().toLowerCase();
   if (transportRaw !== 'stdio' && transportRaw !== 'http') {
     throw new Error('MCP_TRANSPORT must be stdio or http');
@@ -129,7 +160,11 @@ export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ServerC
     apiSecret,
     extensionId,
     origin,
-    allowedGroups: parseCsv(env.SCREENCONNECT_ALLOWED_GROUPS),
+    allowedGroups,
+    allowedCustomProperties,
+    allowedSessionIds,
+    allowedNamePrefixes,
+    allowUnscopedMutations,
     mode,
     enableCommands,
     timeoutMs: parsePositiveInt(env.SCREENCONNECT_TIMEOUT_MS, 30_000, 120_000),

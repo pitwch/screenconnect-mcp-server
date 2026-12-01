@@ -4,10 +4,10 @@ import type { ServerConfig } from '../config.js';
 import { buildSessionFilter } from '../client/filter.js';
 import { getSharedClient } from '../client/screenconnect-client.js';
 import {
-  buildAllowlistFilterClause,
-  isGroupAllowed,
-  extractGroupCandidates,
-} from '../policy/groups.js';
+  buildScopeFilterClause,
+  hasSessionScope,
+  isSessionInScope,
+} from '../policy/scope.js';
 import { paginate, READ_ONLY, registerGatedTool, sessionIdSchema } from './helpers.js';
 import {
   asSessionArray,
@@ -17,8 +17,8 @@ import {
   normalizeEvent,
   normalizeSession,
   redactSensitiveFields,
-  sessionGroupFieldsFromRaw,
   summarizeSession,
+  toScopeSubject,
 } from './session-utils.js';
 
 const searchFields = {
@@ -55,20 +55,16 @@ function combineFilters(...parts: Array<string | undefined>): string {
 
 async function searchSessions(config: ServerConfig, args: z.infer<z.ZodObject<typeof searchFields>>) {
   const userFilter = buildSessionFilter(args);
-  const filter = combineFilters(userFilter, buildAllowlistFilterClause(config.allowedGroups));
+  const scopeClause = buildScopeFilterClause(config);
+  const filter = combineFilters(userFilter, scopeClause);
   const client = getSharedClient(config);
   const body = await client.call<unknown>('GetSessionsByFilter', [filter]);
   const rawSessions = asSessionArray(body);
+  const scopeConfigured = hasSessionScope(config);
 
-  const allowedRaw =
-    config.allowedGroups.length === 0
-      ? rawSessions
-      : rawSessions.filter((s) =>
-          isGroupAllowed(
-            config.allowedGroups,
-            extractGroupCandidates(sessionGroupFieldsFromRaw(s)),
-          ),
-        );
+  const allowedRaw = !scopeConfigured
+    ? rawSessions
+    : rawSessions.filter((s) => isSessionInScope(config, toScopeSubject(s)));
 
   const summarized = allowedRaw.map((s) => {
     const view = summarizeSession(s);
@@ -89,13 +85,14 @@ async function searchSessions(config: ServerConfig, args: z.infer<z.ZodObject<ty
 
   return {
     filter,
-    allowlistApplied: config.allowedGroups.length > 0,
+    allowlistApplied: scopeConfigured,
+    scopeApplied: scopeConfigured,
     groupFieldsPresentCount: withGroupFields,
     groupFieldsWarning:
       config.allowedGroups.length > 0 && withGroupFields === 0
-        ? 'SCREENCONNECT_ALLOWED_GROUPS is set but this instance returned no SessionGroupPath/GroupName fields. Allowlist cannot scope sessions — leave ALLOWED_GROUPS empty until group fields appear in API payloads.'
-        : withGroupFields === 0 && summarized.length > 0
-          ? 'Session group path/name fields are absent on this instance; groups[] will stay empty.'
+        ? 'SCREENCONNECT_ALLOWED_GROUPS is set but this instance returned no SessionGroupPath/GroupName fields. Prefer SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES (e.g. "1=YourCompany"), SCREENCONNECT_ALLOWED_SESSION_IDS, or SCREENCONNECT_ALLOWED_NAME_PREFIXES instead.'
+        : withGroupFields === 0 && summarized.length > 0 && !scopeConfigured
+          ? 'Session group path/name fields are absent on this instance; use SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES (e.g. slot 1 = Company), SCREENCONNECT_ALLOWED_SESSION_IDS, or SCREENCONNECT_ALLOWED_NAME_PREFIXES for tenant scoping.'
           : undefined,
     ...page,
   };
@@ -113,26 +110,22 @@ export function registerReadTools(server: McpServer, config: ServerConfig): void
     handler: async (_args, cfg) => {
       const client = getSharedClient(cfg);
       const started = Date.now();
+      const scopeConfigured = hasSessionScope(cfg);
       const probe = combineFilters(
         "SessionType = 'Access'",
-        buildAllowlistFilterClause(cfg.allowedGroups),
+        buildScopeFilterClause(cfg),
       );
       const body = await client.call<unknown>('GetSessionsByFilter', [probe]);
       const raw = asSessionArray(body);
-      const allowed =
-        cfg.allowedGroups.length === 0
-          ? raw
-          : raw.filter((s) =>
-              isGroupAllowed(
-                cfg.allowedGroups,
-                extractGroupCandidates(sessionGroupFieldsFromRaw(s)),
-              ),
-            );
+      const allowed = !scopeConfigured
+        ? raw
+        : raw.filter((s) => isSessionInScope(cfg, toScopeSubject(s)));
       return {
         ok: true,
         latencyMs: Date.now() - started,
         mode: cfg.mode,
-        allowlistConfigured: cfg.allowedGroups.length > 0,
+        allowlistConfigured: scopeConfigured,
+        scopeConfigured,
         sampleAccessSessionCount: allowed.length,
       };
     },

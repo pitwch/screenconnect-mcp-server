@@ -16,6 +16,7 @@ import {
   MIN_HTTP_BEARER_TOKEN_LENGTH,
   type ServerConfig,
 } from '../config.js';
+import { hasSessionScope } from '../policy/scope.js';
 import { createServer } from '../server.js';
 import { SERVER_VERSION } from '../version.js';
 
@@ -103,9 +104,16 @@ export async function startHttp(config: ServerConfig): Promise<RunningHttpServer
   const port =
     typeof address === 'object' && address ? address.port : config.httpPort;
 
+  const commandsActive = config.mode === 'destructive' && config.enableCommands;
+  const scoped = hasSessionScope(config);
   console.error(
-    `screenconnect-mcp-server ${SERVER_VERSION} on http://${config.httpHost}:${port}/mcp (mode=${config.mode})`,
+    `screenconnect-mcp-server ${SERVER_VERSION} on http://${config.httpHost}:${port}/mcp (mode=${config.mode}, commandsActive=${commandsActive}, scoped=${scoped})`,
   );
+  if (config.enableCommands && config.mode !== 'destructive') {
+    console.error(
+      `WARNING: SCREENCONNECT_ENABLE_COMMANDS=true is ignored while SCREENCONNECT_MODE=${config.mode}; destructive tools remain disabled.`,
+    );
+  }
 
   return {
     port,

@@ -90,5 +90,65 @@ describe('loadConfigFromEnv', () => {
       }),
     ).toThrow(/https/);
   });
+
+  it('requires a scope allowlist for write and destructive modes unless explicitly opted out', () => {
+    expect(() =>
+      loadConfigFromEnv({
+        ...baseEnv,
+        SCREENCONNECT_MODE: 'write',
+      }),
+    ).toThrow(/requires a session scope allowlist/);
+
+    expect(() =>
+      loadConfigFromEnv({
+        ...baseEnv,
+        SCREENCONNECT_MODE: 'destructive',
+        SCREENCONNECT_ENABLE_COMMANDS: 'true',
+      }),
+    ).toThrow(/requires a session scope allowlist/);
+
+    const scopedWrite = loadConfigFromEnv({
+      ...baseEnv,
+      SCREENCONNECT_MODE: 'write',
+      SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES: '1=Meier & Partner,1=Acme, Inc.,4=Server',
+    });
+    expect(scopedWrite.allowedCustomProperties).toEqual({
+      '1': ['Meier & Partner', 'Acme, Inc.'],
+      '4': ['Server'],
+    });
+
+    const unscopedOptIn = loadConfigFromEnv({
+      ...baseEnv,
+      SCREENCONNECT_MODE: 'write',
+      SCREENCONNECT_ALLOW_UNSCOPED_MUTATIONS: 'true',
+    });
+    expect(unscopedOptIn.allowUnscopedMutations).toBe(true);
+  });
+
+  it('validates custom property and session ID allowlist formats', () => {
+    expect(() =>
+      loadConfigFromEnv({
+        ...baseEnv,
+        SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES: '9=BadSlot',
+      }),
+    ).toThrow(/Invalid SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES/);
+
+    expect(() =>
+      loadConfigFromEnv({
+        ...baseEnv,
+        SCREENCONNECT_ALLOWED_SESSION_IDS: 'not-a-guid',
+      }),
+    ).toThrow(/Invalid SCREENCONNECT_ALLOWED_SESSION_IDS/);
+
+    const cfg = loadConfigFromEnv({
+      ...baseEnv,
+      SCREENCONNECT_MODE: 'destructive',
+      SCREENCONNECT_ENABLE_COMMANDS: 'true',
+      SCREENCONNECT_ALLOWED_SESSION_IDS: '11111111-1111-4111-8111-111111111111',
+      SCREENCONNECT_ALLOWED_NAME_PREFIXES: 'PITW-,LAB-',
+    });
+    expect(cfg.allowedSessionIds).toEqual(['11111111-1111-4111-8111-111111111111']);
+    expect(cfg.allowedNamePrefixes).toEqual(['PITW-', 'LAB-']);
+  });
 });
 

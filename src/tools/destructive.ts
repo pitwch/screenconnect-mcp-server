@@ -3,6 +3,7 @@ import * as z from 'zod/v4';
 import type { ServerConfig } from '../config.js';
 import { getSharedClient } from '../client/screenconnect-client.js';
 import { PolicyError } from '../client/errors.js';
+import { assertCreateSessionInScope } from '../policy/scope.js';
 import {
   registerGatedTool,
   sessionIdSchema,
@@ -193,15 +194,20 @@ export function registerDestructiveTools(server: McpServer, config: ServerConfig
       // Map enum names to ScreenConnect SessionType integers commonly used by the API:
       // Support=0, Meeting=1, Access=2 (community prior art).
       const typeMap = { Support: 0, Meeting: 1, Access: 2 } as const;
-      const custom = args.customPropertyValues ?? [];
+      const custom = [...(args.customPropertyValues ?? [])];
       while (custom.length < 8) custom.push('');
+      const normalizedCustom = custom.slice(0, 8);
+      assertCreateSessionInScope(cfg, {
+        name: args.name,
+        customPropertyValues: normalizedCustom,
+      });
       const client = getSharedClient(cfg);
       const created = await client.call('CreateSession', [
         typeMap[args.sessionType],
         args.name,
         args.isPublic ?? false,
         args.code ?? '',
-        custom.slice(0, 8),
+        normalizedCustom,
       ]);
       return {
         ok: true,

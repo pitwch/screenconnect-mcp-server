@@ -1,10 +1,13 @@
 import type { ServerConfig } from '../config.js';
 import { getSharedClient } from '../client/screenconnect-client.js';
 import {
-  assertSessionGroupAllowed,
   extractGroupCandidates,
   type SessionGroupFields,
 } from '../policy/groups.js';
+import {
+  assertSessionInScope,
+  type SessionScopeSubject,
+} from '../policy/scope.js';
 import { PolicyError } from '../client/errors.js';
 
 export type SessionSummary = SessionGroupFields & {
@@ -424,6 +427,18 @@ export function sessionGroupFieldsFromRaw(raw: unknown): SessionGroupFields {
   return normalizeSession(raw).groupSource;
 }
 
+/** Extract normalized scope fields for tenant/session allowlist checks. */
+export function toScopeSubject(raw: unknown): SessionScopeSubject {
+  const n = normalizeSession(raw);
+  return {
+    sessionId: n.sessionId,
+    name: n.name,
+    machineName: n.machineName,
+    customProperties: n.customProperties,
+    groupSource: n.groupSource,
+  };
+}
+
 export async function fetchSessionById(
   config: ServerConfig,
   sessionId: string,
@@ -435,7 +450,7 @@ export async function fetchSessionById(
   if (!session) {
     throw new PolicyError('not_found', `Session ${sessionId} not found`);
   }
-  assertSessionGroupAllowed(config.allowedGroups, sessionGroupFieldsFromRaw(session), sessionId);
+  assertSessionInScope(config, toScopeSubject(session), sessionId);
   return session;
 }
 
@@ -456,11 +471,7 @@ export async function fetchSessionDetails(
   if (!details) {
     details = await fetchSessionById(config, sessionId);
   } else {
-    assertSessionGroupAllowed(
-      config.allowedGroups,
-      sessionGroupFieldsFromRaw(details),
-      sessionId,
-    );
+    assertSessionInScope(config, toScopeSubject(details), sessionId);
   }
   return details;
 }

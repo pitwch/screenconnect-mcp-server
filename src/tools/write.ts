@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import type { ServerConfig } from '../config.js';
 import { getSharedClient } from '../client/screenconnect-client.js';
+import { assertCustomPropertiesPreserveScope } from '../policy/scope.js';
 import {
   registerGatedTool,
   sessionIdSchema,
@@ -156,6 +157,7 @@ export function registerWriteTools(server: McpServer, config: ServerConfig): voi
       const details = await fetchSessionDetails(cfg, sessionId);
       const normalized = normalizeSession(details);
       const merged = mergeCustomProperties(normalized.customPropertySource, properties);
+      assertCustomPropertiesPreserveScope(cfg, merged, sessionId);
       if (dryRun) {
         return {
           ok: true,
