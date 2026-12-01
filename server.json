@@ -7,13 +7,13 @@
     "url": "https://github.com/pitwch/screenconnect-mcp-server",
     "source": "github"
   },
-  "version": "0.2.0",
+  "version": "0.3.0",
   "websiteUrl": "https://github.com/pitwch/screenconnect-mcp-server#readme",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "screenconnect-mcp-server",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "transport": {
         "type": "stdio"
       },
@@ -33,7 +33,7 @@
         },
         {
           "name": "SCREENCONNECT_MODE",
-          "description": "Tool mode: read (default), write or destructive",
+          "description": "Tool mode: read (default), write or destructive. write/destructive require a session scope allowlist unless SCREENCONNECT_ALLOW_UNSCOPED_MUTATIONS=true",
           "isRequired": false,
           "format": "string",
           "default": "read",
@@ -41,14 +41,32 @@
         },
         {
           "name": "SCREENCONNECT_ENABLE_COMMANDS",
-          "description": "Must be true to expose destructive tools (commands, toolbox, create_session)",
+          "description": "Must be true (together with SCREENCONNECT_MODE=destructive) to expose destructive tools (commands, toolbox, create_session)",
           "isRequired": false,
           "format": "string",
           "default": "false"
         },
         {
+          "name": "SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES",
+          "description": "Recommended tenant allowlist: comma-separated <1..8>=<value> pairs matched against CustomProperty1..8 (e.g. 1=YourCompany or 1=Contoso,1=Lab)",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "SCREENCONNECT_ALLOWED_SESSION_IDS",
+          "description": "Optional comma-separated ScreenConnect session GUIDs to pin access to specific machines",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "SCREENCONNECT_ALLOWED_NAME_PREFIXES",
+          "description": "Optional comma-separated session/machine name prefixes (e.g. LAB-,PITW-)",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
           "name": "SCREENCONNECT_ALLOWED_GROUPS",
-          "description": "Optional comma-separated full session group paths. Leave empty unless group fields are returned by your instance",
+          "description": "Optional comma-separated full session group paths (only on instances returning SessionGroupPath/GroupName)",
           "isRequired": false,
           "format": "string"
         }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- **Real tenant/session scoping for live ScreenConnect instances:** added `SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES` (`<1..8>=<value>`, e.g. `1=YourCompany` — works natively on instances where `SessionGroupPath`/`GroupName` are omitted), `SCREENCONNECT_ALLOWED_SESSION_IDS` (GUID pinning), and `SCREENCONNECT_ALLOWED_NAME_PREFIXES` (e.g. `LAB-,PITW-`), enforced both upstream in `GetSessionsByFilter` and client-side on every session-scoped tool
+- **Fail-closed mutation guard:** `SCREENCONNECT_MODE=write` and `SCREENCONNECT_MODE=destructive` now refuse to start without at least one configured scope allowlist unless `SCREENCONNECT_ALLOW_UNSCOPED_MUTATIONS=true` is explicitly set (breaking safety hardening for previously unscoped `write`/`destructive` setups)
+- **Anti-escape enforcement:** `update_custom_properties` rejects changes that move a constrained custom property slot outside `SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES` (`PolicyError: scope_escape`), and `create_session` validates target name/custom properties against the configured scope
+- **Unambiguous command status in `get_server_info` & startup logs:** added `commandsActive` (`boolean`), `commandsStatus` (explicit explanation when `SCREENCONNECT_ENABLE_COMMANDS=true` is ignored while `mode=read|write`), `scopeConfigured`, `scope`, and `warnings[]`, plus a clear stderr startup warning when `enableCommands=true` without `mode=destructive`
+
 ## 0.2.0
 
 - **Streamable HTTP transport (`MCP_TRANSPORT=http`):** full single-tenant MCP Streamable HTTP on `/mcp` backed by `@modelcontextprotocol/server` `createMcpHandler` with constant-time Bearer auth (`MCP_HTTP_BEARER_TOKEN` ≥ 32 chars), DNS-rebinding `Host` protection, `Origin` allowlist (`MCP_HTTP_ALLOWED_ORIGINS`), 1 MiB request body cap, and unauthenticated `GET /health`

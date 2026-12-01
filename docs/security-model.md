@@ -18,20 +18,24 @@ Tools outside the active mode are **not registered** (hidden from `tools/list`) 
 - `send_command_to_session`, `send_toolbox_item`, and `create_session` require `confirm: true` and set `destructiveHint: true` (mcpproxy maps them as destructive, not write).
 - `send_command_to_session` and `send_toolbox_item` accept an optional `expectedName` guard that verifies a case-insensitive match against the target session's `name` or `machineName` before queuing anything (`PolicyError: target_mismatch`).
 
-## Session group allowlist
+## Session & tenant scope allowlists
 
-When `SCREENCONNECT_ALLOWED_GROUPS` is set:
+**Fail-closed for mutations (`v0.3.0+`):** `SCREENCONNECT_MODE=write` and `SCREENCONNECT_MODE=destructive` refuse to start unless at least one scope allowlist below is configured (or `SCREENCONNECT_ALLOW_UNSCOPED_MUTATIONS=true` is explicitly set). This prevents accidental cross-tenant changes across all customer sessions.
 
-1. List/search/health probes AND the allowlist into `GetSessionsByFilter` when possible.
-2. Every session-scoped result is checked again client-side (exact path / group name, or child under an allowed path prefix).
+Four composable allowlists are supported (OR within a single selector; AND across different selectors):
 
-Empty allowlist = unrestricted (unsuitable for production MSP multi-tenant hosts).
+1. **`SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES`** *(recommended on live ScreenConnect instances)*: comma-separated `<1..8>=<value>` rules matched case-insensitively against `CustomPropertyValues[0..7]` (slot `1` is typically the customer/company name) and pushed upstream as `CustomProperty1 = '...'`. Same slot = OR (`1=Contoso,1=Lab`), different slots = AND (`1=Contoso,4=Server`).
+   - `update_custom_properties` rejects attempts to modify a constrained slot outside the allowlist (`PolicyError: scope_escape`).
+   - `create_session` rejects sessions whose `customPropertyValues` do not satisfy the configured allowlist.
+2. **`SCREENCONNECT_ALLOWED_SESSION_IDS`**: comma-separated ScreenConnect session GUIDs for pinning pilot/lab access to specific endpoints (also blocks `create_session`).
+3. **`SCREENCONNECT_ALLOWED_NAME_PREFIXES`**: comma-separated case-insensitive prefixes matched against `Name` / `GuestMachineName` (e.g. `PITW-,LAB-`).
+4. **`SCREENCONNECT_ALLOWED_GROUPS`**: full session-group paths (e.g. `All Machines/Contoso`) for instances whose API payloads include `SessionGroupPath` / `GroupName`. Short tokens like `Machines` or `IT` do not match mid-path segments. Note that many ScreenConnect builds omit group fields in RESTful API Manager payloads — use `SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES`, `SCREENCONNECT_ALLOWED_SESSION_IDS`, or `SCREENCONNECT_ALLOWED_NAME_PREFIXES` on those instances.
 
-Use **full group paths** such as `All Machines/Contoso`. Short tokens like `Machines` or `IT` do **not** match mid-path segments.
+Every configured allowlist is applied **both** upstream in `GetSessionsByFilter` and again client-side on every session-scoped call.
 
-**Important (live API):** Some ScreenConnect builds do **not** return `SessionGroupPath` / `GroupName` on list or details payloads, and `SessionGroupPath` filters may match nothing. In that case leave `SCREENCONNECT_ALLOWED_GROUPS` **empty** — otherwise the allowlist will deny every session. List/search responses include `groupFieldsWarning` when group fields are absent.
+## Command status clarity
 
-Before enabling the allowlist in production: confirm your instance returns group fields on session payloads (check `groupFieldsPresent` / `groups` on `search_sessions` or `get_session_details`).
+Destructive tools require **both** `SCREENCONNECT_MODE=destructive` and `SCREENCONNECT_ENABLE_COMMANDS=true`. If `SCREENCONNECT_ENABLE_COMMANDS=true` is set while `SCREENCONNECT_MODE` is `read` or `write`, commands remain **disabled**; `get_server_info` explicitly reports `commandsActive: false`, a human-readable `commandsStatus`, and a warning in `warnings[]`, and the server prints a warning to stderr at startup.
 
 ## Upstream response size cap
 

@@ -97,11 +97,17 @@ Kurzfassung:
 | `SCREENCONNECT_BASE_URL` | ja | — | HTTPS-URL der Instanz |
 | `SCREENCONNECT_API_SECRET` | ja | — | `RESTfulAuthenticationSecret` (`CTRLAuthHeader`) |
 | `SCREENCONNECT_MODE` | nein | `read` | `read` · `write` · `destructive` |
-| `SCREENCONNECT_ENABLE_COMMANDS` | nein | `false` | Pflicht für Destructive-Tools |
-| `SCREENCONNECT_ALLOWED_GROUPS` | nein | leer | Volle Session-Gruppenpfade |
+| `SCREENCONNECT_ENABLE_COMMANDS` | nein | `false` | Pflicht **zusammen mit** `MODE=destructive` (in `read`/`write` inaktiv, klar in `get_server_info` angezeigt) |
+| `SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES` | bei write/destr.* | leer | Empfohlene Mandanten-Allowlist: `<1..8>=<Wert>` (z. B. `1=DeineFirma,1=Lab`) |
+| `SCREENCONNECT_ALLOWED_SESSION_IDS` | bei write/destr.* | leer | Bestimmte Session-GUIDs pinnen (kommagetrennt) |
+| `SCREENCONNECT_ALLOWED_NAME_PREFIXES` | bei write/destr.* | leer | Session-/Maschinennamen-Präfixe (z. B. `LAB-,PITW-`) |
+| `SCREENCONNECT_ALLOWED_GROUPS` | bei write/destr.* | leer | Volle Session-Gruppenpfade (nur falls Instanz Gruppenfelder liefert) |
+| `SCREENCONNECT_ALLOW_UNSCOPED_MUTATIONS` | nein | `false` | Explizites Opt-in für `write`/`destructive` ohne Allowlist |
 | `SCREENCONNECT_MAX_RESPONSE_BYTES` | nein | `10485760` | Antwortlimit in Bytes (Standard 10 MiB, max. 50 MiB) |
 | `MCP_TRANSPORT` | nein | `stdio` | `stdio` oder `http` (Streamable HTTP auf `/mcp`) |
 | `MCP_HTTP_BEARER_TOKEN` | bei `http` | — | Bearer-Token (**mind. 32 Zeichen**) |
+
+\* Im `write`- und `destructive`-Modus ist mindestens eine Scope-Allowlist (`SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES`, `SCREENCONNECT_ALLOWED_SESSION_IDS`, `SCREENCONNECT_ALLOWED_NAME_PREFIXES` oder `SCREENCONNECT_ALLOWED_GROUPS`) Pflicht, ausser `SCREENCONNECT_ALLOW_UNSCOPED_MUTATIONS=true` wird explizit gesetzt.
 
 Details: [docs/security-model.md](docs/security-model.md), [`.env.example`](.env.example).
 

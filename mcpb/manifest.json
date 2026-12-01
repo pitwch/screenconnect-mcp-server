@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "screenconnect-mcp-server",
   "display_name": "ScreenConnect MCP Server",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "MSP-safe MCP server for ConnectWise ScreenConnect via the RESTful API Manager extension.",
   "long_description": "Connect Claude Desktop to ConnectWise ScreenConnect using the ConnectWise Labs RESTful API Manager extension secret (no admin passwords required). Defaults to read-only mode with code-enforced read / write / destructive tiers, session group allowlists, dry-run previews, and audit logging.",
   "author": {
@@ -41,6 +41,7 @@
         "SCREENCONNECT_BASE_URL": "${user_config.baseUrl}",
         "SCREENCONNECT_API_SECRET": "${user_config.apiSecret}",
         "SCREENCONNECT_MODE": "${user_config.mode}",
+        "SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES": "${user_config.allowedCustomProperties}",
         "SCREENCONNECT_ALLOWED_GROUPS": "${user_config.allowedGroups}",
         "SCREENCONNECT_ORIGIN": "${user_config.origin}"
       }
@@ -97,6 +98,13 @@
       "description": "Execution tier: read (default, read-only) or write (adds notes, messages, rename, custom properties). Destructive mode requires explicit CLI/env configuration.",
       "required": false,
       "default": "read"
+    },
+    "allowedCustomProperties": {
+      "type": "string",
+      "title": "Allowed Custom Properties (recommended for write mode)",
+      "description": "Comma-separated <slot>=<value> tenant filters (e.g. 1=YourCompany or 1=Contoso,1=Lab). Required for write mode unless unscoped mutations are explicitly enabled.",
+      "required": false,
+      "default": ""
     },
     "allowedGroups": {
       "type": "string",

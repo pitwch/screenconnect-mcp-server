@@ -134,9 +134,13 @@ Short version:
 | `SCREENCONNECT_API_SECRET` | yes | — | Extension `RESTfulAuthenticationSecret` (`CTRLAuthHeader`) |
 | `SCREENCONNECT_EXTENSION_ID` | no | `2d558935-686a-4bd0-9991-07539f5fe749` | Extension GUID |
 | `SCREENCONNECT_ORIGIN` | no | — | Must match `RESTfulAllowedOrigin` when set |
-| `SCREENCONNECT_ALLOWED_GROUPS` | no | empty | Full session-group paths (comma-separated) |
+| `SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES` | write/destr.* | empty | Recommended tenant allowlist: `<1..8>=<value>` (e.g. `1=YourCompany,1=Lab`) |
+| `SCREENCONNECT_ALLOWED_SESSION_IDS` | write/destr.* | empty | Pin specific session GUIDs (comma-separated) |
+| `SCREENCONNECT_ALLOWED_NAME_PREFIXES` | write/destr.* | empty | Restrict by session/machine name prefix (e.g. `LAB-,PITW-`) |
+| `SCREENCONNECT_ALLOWED_GROUPS` | write/destr.* | empty | Full session-group paths (only on builds returning group fields) |
+| `SCREENCONNECT_ALLOW_UNSCOPED_MUTATIONS` | no | `false` | Explicit opt-in to run `write`/`destructive` without any allowlist above |
 | `SCREENCONNECT_MODE` | no | `read` | `read` · `write` · `destructive` |
-| `SCREENCONNECT_ENABLE_COMMANDS` | no | `false` | Required for destructive tools |
+| `SCREENCONNECT_ENABLE_COMMANDS` | no | `false` | Required **together with** `MODE=destructive` (ignored in `read`/`write`, flagged in `get_server_info`) |
 | `SCREENCONNECT_TIMEOUT_MS` | no | `30000` | Per-call timeout (ms, max 120000) |
 | `SCREENCONNECT_MAX_RESPONSE_BYTES` | no | `10485760` | Upstream response cap (10 MiB default, max 50 MiB) |
 | `MCP_TRANSPORT` | no | `stdio` | `stdio` (default) or `http` (Streamable HTTP on `/mcp`) |
@@ -144,6 +148,8 @@ Short version:
 | `MCP_HTTP_PORT` | no | `8080` | Bind port when `MCP_TRANSPORT=http` |
 | `MCP_HTTP_BEARER_TOKEN` | http only | — | Bearer token for `/mcp` (**minimum 32 characters**) |
 | `MCP_HTTP_ALLOWED_ORIGINS` | no | localhost | Allowed `Origin` headers / hostnames for `/mcp` |
+
+\* In `write` and `destructive` modes, at least one scope allowlist (`SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES`, `SCREENCONNECT_ALLOWED_SESSION_IDS`, `SCREENCONNECT_ALLOWED_NAME_PREFIXES`, or `SCREENCONNECT_ALLOWED_GROUPS`) is required unless `SCREENCONNECT_ALLOW_UNSCOPED_MUTATIONS=true` is explicitly set.
 
 See [`.env.example`](.env.example) and [docs/security-model.md](docs/security-model.md).
 
@@ -160,7 +166,7 @@ See [`.env.example`](.env.example) and [docs/security-model.md](docs/security-mo
 | `get_session` | Lightweight single-session lookup (`GetSessionBySessionID`, allowlist-checked) |
 | `get_session_details` | OS, user, IP, custom properties, online state (optional redacted `includeRaw`) |
 | `get_session_events` | Events from session details with readable `eventTypeName` |
-| `get_server_info` | Local mode/allowlist metadata (no upstream call) |
+| `get_server_info` | Local mode, effective `commandsActive` / `commandsStatus`, active scope allowlists & warnings (no upstream call) |
 
 ### Write (`MODE=write`, all support `dryRun: true`)
 
