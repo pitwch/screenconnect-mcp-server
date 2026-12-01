@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "screenconnect-mcp-server",
   "display_name": "ScreenConnect MCP Server",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "MSP-safe MCP server for ConnectWise ScreenConnect via the RESTful API Manager extension.",
   "long_description": "Connect Claude Desktop to ConnectWise ScreenConnect using the ConnectWise Labs RESTful API Manager extension secret (no admin passwords required). Defaults to read-only mode with code-enforced read / write / destructive tiers, session group allowlists, dry-run previews, and audit logging.",
   "author": {

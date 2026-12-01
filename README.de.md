@@ -113,7 +113,7 @@ Details: [docs/security-model.md](docs/security-model.md), [`.env.example`](.env
 
 ## Tools
 
-- **Read:** `health_check`, `list_sessions`, `search_sessions` (inkl. `onlineOnly` / `offlineOnly`), `get_session`, `get_session_details`, `get_session_events`, `get_server_info`
+- **Read:** `health_check` (inkl. Command-Status & optionalem `checkCommands=true`-Preflight), `list_sessions`, `search_sessions` (inkl. `onlineOnly` / `offlineOnly`), `get_session`, `get_session_details`, `get_session_events`, `get_server_info`
 - **Write (alle mit `dryRun: true`):** `add_session_note`, `send_message_to_session`, `update_session_name`, `update_custom_properties`
 - **Destructive (`confirm: true`, optional `expectedName`):** `send_command_to_session`, `send_toolbox_item`, `create_session`
 

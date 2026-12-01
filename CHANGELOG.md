@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- **Fix `SendCommandToSession` `Invalid anti-forgery token`:** ScreenConnect's RESTful API Manager extension requires an `Origin` header on `POST` calls such as `SendCommandToSession` even when `RESTfulAllowedOrigin` is blank. `ScreenConnectClient` now automatically sends `Origin` defaulting to the `SCREENCONNECT_BASE_URL` origin (while still honoring an explicit `SCREENCONNECT_ORIGIN` override), and anti-forgery errors include actionable `SCREENCONNECT_ORIGIN` / `RESTfulAllowedOrigin` guidance.
+- **Fix online status (`guestConnected` / `hostConnected`) without `onlineOnly`:** Live RESTful API Manager payloads omit `GuestConnectedCount` and instead report live connections in `Session.ActiveConnections` with numeric `ProcessType` (`1` = Host, `2` = Guest). `normalizeSession` now reads `ActiveConnections` (both numeric and string `ProcessType`), ignores closed historical `Connections` entries, and falls back to `LastGuestConnectedEventTime > LastGuestDisconnectedEventTime` when `ActiveConnections` is absent.
+- **Command readiness & preflight in `health_check`:** `health_check` now always returns a `commands` status block (`active`, `status`, `endpointMethod`, `originHeader`, `originSource`, `probeStatus`, `probeDetail`) and supports an optional `checkCommands: true` non-executing nil-GUID (`00000000-0000-0000-0000-000000000000`) `POST` preflight against `SendCommandToSession` to surface auth/`Origin`/anti-forgery issues early without running any command. Also exposed `originHeader` / `originSource` in `get_server_info`.
+
 ## 0.3.0
 
 - **Real tenant/session scoping for live ScreenConnect instances:** added `SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES` (`<1..8>=<value>`, e.g. `1=YourCompany` — works natively on instances where `SessionGroupPath`/`GroupName` are omitted), `SCREENCONNECT_ALLOWED_SESSION_IDS` (GUID pinning), and `SCREENCONNECT_ALLOWED_NAME_PREFIXES` (e.g. `LAB-,PITW-`), enforced both upstream in `GetSessionsByFilter` and client-side on every session-scoped tool

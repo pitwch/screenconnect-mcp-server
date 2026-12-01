@@ -133,7 +133,7 @@ Short version:
 | `SCREENCONNECT_BASE_URL` | yes | — | Instance HTTPS URL (`http://` is rejected) |
 | `SCREENCONNECT_API_SECRET` | yes | — | Extension `RESTfulAuthenticationSecret` (`CTRLAuthHeader`) |
 | `SCREENCONNECT_EXTENSION_ID` | no | `2d558935-686a-4bd0-9991-07539f5fe749` | Extension GUID |
-| `SCREENCONNECT_ORIGIN` | no | — | Must match `RESTfulAllowedOrigin` when set |
+| `SCREENCONNECT_ORIGIN` | no | `baseUrl` origin | Override `Origin` header sent to `Service.ashx` (must match `RESTfulAllowedOrigin` when set) |
 | `SCREENCONNECT_ALLOWED_CUSTOM_PROPERTIES` | write/destr.* | empty | Recommended tenant allowlist: `<1..8>=<value>` (e.g. `1=YourCompany,1=Lab`) |
 | `SCREENCONNECT_ALLOWED_SESSION_IDS` | write/destr.* | empty | Pin specific session GUIDs (comma-separated) |
 | `SCREENCONNECT_ALLOWED_NAME_PREFIXES` | write/destr.* | empty | Restrict by session/machine name prefix (e.g. `LAB-,PITW-`) |
@@ -161,7 +161,7 @@ See [`.env.example`](.env.example) and [docs/security-model.md](docs/security-mo
 
 | Tool | Purpose |
 |------|---------|
-| `health_check` | Reachability + auth probe |
+| `health_check` | Reachability, auth & command readiness (`checkCommands=true` runs a non-executing nil-GUID preflight) |
 | `list_sessions` / `search_sessions` | `GetSessionsByFilter` (structured fields incl. `onlineOnly` / `offlineOnly`, or raw filter) |
 | `get_session` | Lightweight single-session lookup (`GetSessionBySessionID`, allowlist-checked) |
 | `get_session_details` | OS, user, IP, custom properties, online state (optional redacted `includeRaw`) |
