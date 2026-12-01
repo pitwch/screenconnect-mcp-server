@@ -1,8 +1,10 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import type { ServerConfig } from '../config.js';
+import { ScreenConnectApiError } from '../client/errors.js';
 import { buildSessionFilter } from '../client/filter.js';
 import { getSharedClient } from '../client/screenconnect-client.js';
+import { describeCommandsStatus, isCommandsActive } from '../policy/modes.js';
 import {
   buildScopeFilterClause,
   hasSessionScope,
@@ -98,16 +100,26 @@ async function searchSessions(config: ServerConfig, args: z.infer<z.ZodObject<ty
   };
 }
 
+const NIL_SESSION_GUID = '00000000-0000-0000-0000-000000000000';
+
 export function registerReadTools(server: McpServer, config: ServerConfig): void {
   registerGatedTool(server, config, 'health_check', {
     title: 'Health check',
     description:
-      'Verify ScreenConnect reachability and CTRLAuthHeader authentication with a narrow GetSessionsByFilter probe. Does not return base URL or unfiltered inventory counts.',
+      'Verify ScreenConnect reachability, CTRLAuthHeader authentication, and command readiness (Origin header & command status). Pass checkCommands=true when commands are enabled to run a non-executing nil-GUID POST preflight against SendCommandToSession.',
     tier: 'read',
     annotations: READ_ONLY,
     method: 'GetSessionsByFilter',
-    inputSchema: z.object({}),
-    handler: async (_args, cfg) => {
+    inputSchema: z.object({
+      checkCommands: z
+        .boolean()
+        .optional()
+        .default(false)
+        .describe(
+          'If true and commands are active, run a non-executing nil-GUID POST preflight against SendCommandToSession to verify auth, Origin header, and anti-forgery handling',
+        ),
+    }),
+    handler: async ({ checkCommands }, cfg) => {
       const client = getSharedClient(cfg);
       const started = Date.now();
       const scopeConfigured = hasSessionScope(cfg);
@@ -120,13 +132,69 @@ export function registerReadTools(server: McpServer, config: ServerConfig): void
       const allowed = !scopeConfigured
         ? raw
         : raw.filter((s) => isSessionInScope(cfg, toScopeSubject(s)));
+
+      const commandsActive = isCommandsActive(cfg.mode, cfg.enableCommands);
+      const commandsStatus = describeCommandsStatus(cfg.mode, cfg.enableCommands);
+      const effectiveOrigin = client.getEffectiveOrigin();
+
+      let probeStatus: 'not_run' | 'disabled' | 'ok' | 'failed' = commandsActive
+        ? 'not_run'
+        : 'disabled';
+      let probeDetail = commandsActive
+        ? 'Commands are enabled. Pass checkCommands=true to run a non-executing nil-GUID POST preflight against SendCommandToSession (verifies CTRLAuthHeader, Origin, and anti-forgery handling).'
+        : commandsStatus;
+      let probeHttpStatus: number | undefined;
+      let commandProbeFailed = false;
+
+      if (checkCommands && commandsActive) {
+        try {
+          await client.call('SendCommandToSession', [NIL_SESSION_GUID, '']);
+          probeStatus = 'ok';
+          probeHttpStatus = 200;
+          probeDetail =
+            'SendCommandToSession accepted authenticated POST with Origin header (anti-forgery and auth passed; nil-GUID probe executed no command).';
+        } catch (err) {
+          if (err instanceof ScreenConnectApiError) {
+            probeHttpStatus = err.status;
+            const authOrRoutingFailure =
+              err.status === 401 ||
+              err.status === 403 ||
+              err.status === 404 ||
+              /anti-forgery/i.test(err.message);
+            if (authOrRoutingFailure) {
+              probeStatus = 'failed';
+              commandProbeFailed = true;
+              probeDetail = err.message;
+            } else {
+              probeStatus = 'ok';
+              probeDetail =
+                'Extension reached SendCommandToSession (auth, Origin, and anti-forgery passed; nil-GUID probe was rejected as expected without executing any command).';
+            }
+          } else {
+            probeStatus = 'failed';
+            commandProbeFailed = true;
+            probeDetail = err instanceof Error ? err.message : String(err);
+          }
+        }
+      }
+
       return {
-        ok: true,
+        ok: !commandProbeFailed,
         latencyMs: Date.now() - started,
         mode: cfg.mode,
         allowlistConfigured: scopeConfigured,
         scopeConfigured,
         sampleAccessSessionCount: allowed.length,
+        commands: {
+          active: commandsActive,
+          status: commandsStatus,
+          endpointMethod: 'SendCommandToSession',
+          originHeader: effectiveOrigin.value,
+          originSource: effectiveOrigin.source,
+          probeStatus,
+          probeDetail,
+          ...(probeHttpStatus !== undefined ? { probeHttpStatus } : {}),
+        },
       };
     },
   });

@@ -121,4 +121,69 @@ describe('session utils + fixtures', () => {
     expect(Array.isArray(n.customPropertySource)).toBe(true);
     expect((n.customPropertySource as string[])[0]).toBe('Teppich Quelle AG');
   });
+
+  it('derives guestConnected and hostConnected from ActiveConnections numeric ProcessType (2=Guest, 1=Host)', () => {
+    const online = summarizeSession({
+      SessionID: 'eaad672c-8923-4d16-99d3-5aa23845ccf6',
+      Name: 'Adminspin',
+      ActiveConnections: [
+        { ProcessType: 2, ClientType: 1, NetworkAddress: '20.203.193.129' },
+      ],
+      Connections: [
+        { ProcessType: 2, DisconnectedTime: '2026-11-01T10:00:00Z' },
+        { ProcessType: 1, DisconnectedTime: '2026-11-02T10:00:00Z' },
+      ],
+    });
+    expect(online.guestConnected).toBe(true);
+    expect(online.guestConnectedCount).toBe(1);
+    expect(online.hostConnected).toBe(false);
+    expect(online.hostConnectedCount).toBe(0);
+
+    const hostAndGuest = summarizeSession({
+      Session: {
+        SessionID: 'eaad672c-8923-4d16-99d3-5aa23845ccf6',
+        Name: 'Adminspin',
+        ActiveConnections: [{ ProcessType: 1 }, { ProcessType: 2 }],
+      },
+    });
+    expect(hostAndGuest.guestConnected).toBe(true);
+    expect(hostAndGuest.guestConnectedCount).toBe(1);
+    expect(hostAndGuest.hostConnected).toBe(true);
+    expect(hostAndGuest.hostConnectedCount).toBe(1);
+
+    const offline = summarizeSession({
+      Session: {
+        SessionID: '92acb417-7d4b-4d5a-8744-d3b85b2eae33',
+        Name: 'Offline-PC',
+        ActiveConnections: [],
+        LastGuestConnectedEventTime: '2026-11-17T02:35:23Z',
+        LastGuestDisconnectedEventTime: '2026-11-17T02:35:19Z',
+      },
+      Connections: [
+        { ProcessType: 2, DisconnectedTime: '2026-11-01T10:00:00Z' },
+      ],
+    });
+    expect(offline.guestConnected).toBe(false);
+    expect(offline.guestConnectedCount).toBe(0);
+  });
+
+  it('falls back to LastGuestConnectedEventTime > LastGuestDisconnectedEventTime only when ActiveConnections is omitted', () => {
+    const inferredOnline = summarizeSession({
+      SessionID: '11111111-1111-4111-8111-111111111111',
+      Name: 'NoActiveConnectionsField',
+      LastGuestConnectedEventTime: '2026-11-17T02:35:23Z',
+      LastGuestDisconnectedEventTime: '2026-11-17T02:35:19Z',
+    });
+    expect(inferredOnline.guestConnected).toBe(true);
+    expect(inferredOnline.guestConnectedCount).toBe(1);
+
+    const sentinelNeverConnected = summarizeSession({
+      SessionID: '11111111-1111-4111-8111-111111111111',
+      Name: 'NeverConnected',
+      LastGuestConnectedEventTime: '0001-01-01T00:00:00',
+      LastGuestDisconnectedEventTime: '0001-01-01T00:00:00',
+    });
+    expect(sentinelNeverConnected.guestConnected).toBe(false);
+    expect(sentinelNeverConnected.guestConnectedCount).toBe(0);
+  });
 });

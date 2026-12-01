@@ -33,6 +33,20 @@ export function assertModeAllows(
   }
 }
 
+export function isCommandsActive(mode: ServerMode, enableCommands: boolean): boolean {
+  return mode === 'destructive' && enableCommands;
+}
+
+export function describeCommandsStatus(mode: ServerMode, enableCommands: boolean): string {
+  if (isCommandsActive(mode, enableCommands)) {
+    return 'enabled (SCREENCONNECT_MODE=destructive and SCREENCONNECT_ENABLE_COMMANDS=true)';
+  }
+  if (enableCommands) {
+    return `disabled (SCREENCONNECT_ENABLE_COMMANDS=true is ignored while SCREENCONNECT_MODE=${mode}; destructive tools require SCREENCONNECT_MODE=destructive)`;
+  }
+  return 'disabled (requires SCREENCONNECT_MODE=destructive and SCREENCONNECT_ENABLE_COMMANDS=true)';
+}
+
 export function listEnabledTiers(mode: ServerMode, enableCommands: boolean): ToolTier[] {
   const tiers: ToolTier[] = ['read'];
   if (modeAllows(mode, 'write')) tiers.push('write');

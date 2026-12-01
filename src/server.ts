@@ -1,9 +1,14 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
+import { resolveEffectiveOrigin } from './client/screenconnect-client.js';
 import type { ServerConfig } from './config.js';
 import { loadConfigFromEnv } from './config.js';
 import { SERVER_INSTRUCTIONS } from './instructions.js';
-import { listEnabledTiers } from './policy/modes.js';
+import {
+  describeCommandsStatus,
+  isCommandsActive,
+  listEnabledTiers,
+} from './policy/modes.js';
 import { hasSessionScope } from './policy/scope.js';
 import { registerDestructiveTools } from './tools/destructive.js';
 import { LOCAL_READ_ONLY, registerGatedTool } from './tools/helpers.js';
@@ -23,13 +28,14 @@ export function createServer(config: ServerConfig = loadConfigFromEnv()): McpSer
   registerGatedTool(server, config, 'get_server_info', {
     title: 'Server info',
     description:
-      'Local metadata: mode, enabled tiers, effective command status, configured session scope allowlists, and config warnings. Does not call ScreenConnect.',
+      'Local metadata: mode, enabled tiers, effective command status, configured session scope allowlists, effective Origin header, and config warnings. Does not call ScreenConnect.',
     tier: 'read',
     annotations: LOCAL_READ_ONLY,
     inputSchema: z.object({}),
     handler: async () => {
-      const commandsActive = config.mode === 'destructive' && config.enableCommands;
+      const commandsActive = isCommandsActive(config.mode, config.enableCommands);
       const scopeConfigured = hasSessionScope(config);
+      const effectiveOrigin = resolveEffectiveOrigin(config.baseUrl, config.origin);
       const warnings: string[] = [];
 
       if (config.enableCommands && config.mode !== 'destructive') {
@@ -49,11 +55,7 @@ export function createServer(config: ServerConfig = loadConfigFromEnv()): McpSer
         mode: config.mode,
         enableCommands: config.enableCommands,
         commandsActive,
-        commandsStatus: commandsActive
-          ? 'enabled (SCREENCONNECT_MODE=destructive and SCREENCONNECT_ENABLE_COMMANDS=true)'
-          : config.enableCommands
-            ? `disabled (SCREENCONNECT_ENABLE_COMMANDS=true is ignored while SCREENCONNECT_MODE=${config.mode}; destructive tools require SCREENCONNECT_MODE=destructive)`
-            : 'disabled (requires SCREENCONNECT_MODE=destructive and SCREENCONNECT_ENABLE_COMMANDS=true)',
+        commandsStatus: describeCommandsStatus(config.mode, config.enableCommands),
         enabledTiers: listEnabledTiers(config.mode, config.enableCommands),
         scopeConfigured,
         allowUnscopedMutations: config.allowUnscopedMutations,
@@ -65,6 +67,8 @@ export function createServer(config: ServerConfig = loadConfigFromEnv()): McpSer
         },
         allowedGroupsConfigured: config.allowedGroups.length > 0,
         allowedGroupCount: config.allowedGroups.length,
+        originHeader: effectiveOrigin.value,
+        originSource: effectiveOrigin.source,
         warnings,
         transport: config.transport,
         baseUrlHost: safeHost(config.baseUrl),

@@ -258,3 +258,125 @@ describe('destructive tool expectedName target guard', () => {
     ]);
   });
 });
+
+describe('health_check command readiness & preflight', () => {
+  it('reports command readiness and Origin without POSTing SendCommandToSession by default', async () => {
+    const calledMethods: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const method = String(input).split('/').pop() ?? '';
+        calledMethods.push(method);
+        return new Response(JSON.stringify([mockSessionPayload()]), { status: 200 });
+      }),
+    );
+
+    const server = createServer(baseConfig({ mode: 'destructive', enableCommands: true }));
+    const { payload, isError } = await invokeTool(server, 'health_check', {});
+    expect(isError).toBe(false);
+    expect(payload.ok).toBe(true);
+    expect(calledMethods).toEqual(['GetSessionsByFilter']);
+    expect(payload.commands).toMatchObject({
+      active: true,
+      endpointMethod: 'SendCommandToSession',
+      originHeader: 'https://control.example.com',
+      originSource: 'default_base_url',
+      probeStatus: 'not_run',
+    });
+  });
+
+  it('checkCommands=true runs a nil-GUID preflight when commands are active and flags anti-forgery failures', async () => {
+    const requests: Array<{ method: string; body: unknown; origin?: string }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const method = String(input).split('/').pop() ?? '';
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        requests.push({
+          method,
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+          origin: headers.Origin,
+        });
+        if (method === 'SendCommandToSession') {
+          return new Response(
+            JSON.stringify({
+              errorType: 'UnauthorizedAccessException',
+              message: 'Invalid anti-forgery token',
+            }),
+            { status: 401 },
+          );
+        }
+        return new Response(JSON.stringify([mockSessionPayload()]), { status: 200 });
+      }),
+    );
+
+    const server = createServer(baseConfig({ mode: 'destructive', enableCommands: true }));
+    const { payload, isError } = await invokeTool(server, 'health_check', {
+      checkCommands: true,
+    });
+    expect(isError).toBe(false);
+    expect(payload.ok).toBe(false);
+    expect(payload.commands).toMatchObject({
+      active: true,
+      probeStatus: 'failed',
+      probeHttpStatus: 401,
+    });
+    expect(String((payload.commands as Record<string, unknown>).probeDetail)).toContain(
+      'SCREENCONNECT_ORIGIN',
+    );
+    expect(requests[1]).toEqual({
+      method: 'SendCommandToSession',
+      body: ['00000000-0000-0000-0000-000000000000', ''],
+      origin: 'https://control.example.com',
+    });
+  });
+
+  it('checkCommands=true treats nil-GUID business rejection (e.g. HTTP 500 session not found) as auth/Origin OK', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const method = String(input).split('/').pop() ?? '';
+        if (method === 'SendCommandToSession') {
+          return new Response(JSON.stringify({ message: 'Session not found' }), { status: 500 });
+        }
+        return new Response(JSON.stringify([mockSessionPayload()]), { status: 200 });
+      }),
+    );
+
+    const server = createServer(baseConfig({ mode: 'destructive', enableCommands: true }));
+    const { payload, isError } = await invokeTool(server, 'health_check', {
+      checkCommands: true,
+    });
+    expect(isError).toBe(false);
+    expect(payload.ok).toBe(true);
+    expect(payload.commands).toMatchObject({
+      active: true,
+      probeStatus: 'ok',
+      probeHttpStatus: 500,
+    });
+  });
+
+  it('checkCommands=true does not call SendCommandToSession when commands are disabled', async () => {
+    const calledMethods: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const method = String(input).split('/').pop() ?? '';
+        calledMethods.push(method);
+        return new Response(JSON.stringify([mockSessionPayload()]), { status: 200 });
+      }),
+    );
+
+    const server = createServer(baseConfig({ mode: 'write', enableCommands: false }));
+    const { payload, isError } = await invokeTool(server, 'health_check', {
+      checkCommands: true,
+    });
+    expect(isError).toBe(false);
+    expect(payload.ok).toBe(true);
+    expect(calledMethods).toEqual(['GetSessionsByFilter']);
+    expect(payload.commands).toMatchObject({
+      active: false,
+      probeStatus: 'disabled',
+    });
+  });
+});

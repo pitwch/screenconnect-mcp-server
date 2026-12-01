@@ -72,6 +72,10 @@ export function formatApiError(status: number, method: string, body: string): st
 
   reason = redactErrorText(reason);
 
+  if (/anti-forgery/i.test(reason)) {
+    reason = `${reason} (verify SCREENCONNECT_ORIGIN matches RESTfulAllowedOrigin in the ScreenConnect RESTful API Manager extension settings)`;
+  }
+
   const prefix = `ScreenConnect API error (HTTP ${status}) on ${method}`;
   return code ? `${prefix} [${code}]: ${reason}` : `${prefix}: ${reason}`;
 }

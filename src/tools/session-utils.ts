@@ -114,6 +114,30 @@ function pickBool(...vals: unknown[]): boolean | undefined {
   return undefined;
 }
 
+/** ScreenConnect ProcessType enum: 1 = Host, 2 = Guest (also accepts string labels). */
+function classifyConnectionRole(raw: unknown): 'host' | 'guest' | undefined {
+  if (raw === 2 || raw === '2') return 'guest';
+  if (raw === 1 || raw === '1') return 'host';
+  if (typeof raw === 'string') {
+    if (/guest/i.test(raw)) return 'guest';
+    if (/host/i.test(raw)) return 'host';
+  }
+  return undefined;
+}
+
+/** ScreenConnect uses 0001-01-01T00:00:00 as a sentinel for "never". */
+const MIN_REAL_TIMESTAMP_MS = Date.UTC(2000, 0, 1);
+
+function parseMeaningfulTimestampMs(v: unknown): number | undefined {
+  if (typeof v !== 'string' || !v.trim()) return undefined;
+  const ms = Date.parse(v);
+  return Number.isFinite(ms) && ms >= MIN_REAL_TIMESTAMP_MS ? ms : undefined;
+}
+
+function isMeaningfulTimestamp(v: unknown): boolean {
+  return parseMeaningfulTimestampMs(v) !== undefined;
+}
+
 /** Shallow+nested lookup for known numeric fields (list payloads nest inconsistently). */
 function findNumberByKeys(
   root: unknown,
@@ -171,6 +195,7 @@ export function unwrapSessionPayload(raw: unknown): {
   guestInfo: Record<string, unknown>;
   events: unknown[];
   connections: unknown[];
+  activeConnections?: unknown[];
   root: Record<string, unknown>;
 } {
   const root = asRecord(raw) ?? {};
@@ -189,7 +214,12 @@ export function unwrapSessionPayload(raw: unknown): {
     (Array.isArray(root.Connections) && root.Connections) ||
     (Array.isArray(session.Connections) && session.Connections) ||
     [];
-  return { session, guestInfo, events, connections, root };
+  const activeConnections = Array.isArray(session.ActiveConnections)
+    ? session.ActiveConnections
+    : Array.isArray(root.ActiveConnections)
+      ? root.ActiveConnections
+      : undefined;
+  return { session, guestInfo, events, connections, activeConnections, root };
 }
 
 /** Deep-clone-ish walk that removes sensitive keys, omits event/connection dumps, truncates huge strings. */
@@ -237,7 +267,7 @@ export function normalizeSession(raw: unknown): NormalizedSessionView & {
   groupSource: SessionGroupFields;
   customPropertySource: unknown;
 } {
-  const { session, guestInfo, events, connections } = unwrapSessionPayload(raw);
+  const { session, guestInfo, events, connections, activeConnections } = unwrapSessionPayload(raw);
 
   const sessionId = pickString(
     session.SessionID,
@@ -307,24 +337,20 @@ export function normalizeSession(raw: unknown): NormalizedSessionView & {
     ? customPropertiesRaw.map((v) => (typeof v === 'string' ? v : v == null ? '' : String(v)))
     : [];
 
-  const guestConnectedCount =
+  const explicitGuestCount =
     findNumberByKeys(raw, [
       'GuestConnectedCount',
       'ActiveGuestConnectionCount',
       'GuestConnectionCount',
       'ConnectedGuestCount',
-    ]) ??
-    pickNumber(session.GuestConnectedCount, guestInfo.ConnectedCount) ??
-    0;
+    ]) ?? pickNumber(session.GuestConnectedCount, guestInfo.ConnectedCount);
 
-  const hostConnectedCount =
+  const explicitHostCount =
     findNumberByKeys(raw, [
       'HostConnectedCount',
       'ActiveHostConnectionCount',
       'HostConnectionCount',
-    ]) ??
-    pickNumber(session.HostConnectedCount) ??
-    0;
+    ]) ?? pickNumber(session.HostConnectedCount);
 
   const guestConnectedFlag = pickBool(
     session.IsGuestConnected,
@@ -334,19 +360,48 @@ export function normalizeSession(raw: unknown): NormalizedSessionView & {
   );
   const hostConnectedFlag = pickBool(session.IsHostConnected, session.HostIsConnected);
 
-  // If Connections are present, derive a floor from ProcessType.
+  // Live RESTful API Manager payloads omit GuestConnectedCount and instead expose
+  // Session.ActiveConnections with numeric ProcessType (1 = Host, 2 = Guest).
+  // Only fall back to Connections (ignoring closed historical entries) when ActiveConnections is absent.
   let guestFromConnections = 0;
   let hostFromConnections = 0;
-  for (const c of connections) {
+  const connectionSource = activeConnections ?? connections;
+  const checkDisconnected = activeConnections === undefined;
+  for (const c of connectionSource) {
     const row = asRecord(c);
     if (!row) continue;
-    const processType = String(row.ProcessType ?? row.Type ?? row.ParticipantType ?? '');
-    if (/guest/i.test(processType)) guestFromConnections += 1;
-    if (/host/i.test(processType)) hostFromConnections += 1;
+    if (checkDisconnected && isMeaningfulTimestamp(row.DisconnectedTime)) continue;
+    const role = classifyConnectionRole(row.ProcessType ?? row.Type ?? row.ParticipantType);
+    if (role === 'guest') guestFromConnections += 1;
+    if (role === 'host') hostFromConnections += 1;
   }
 
-  const guestCount = Math.max(guestConnectedCount, guestFromConnections);
-  const hostCount = Math.max(hostConnectedCount, hostFromConnections);
+  // Fallback for builds that omit counts, flags, AND ActiveConnections:
+  // compare LastGuestConnectedEventTime vs LastGuestDisconnectedEventTime.
+  let guestConnectedFromTimestamps: boolean | undefined;
+  if (
+    explicitGuestCount === undefined &&
+    guestConnectedFlag === undefined &&
+    activeConnections === undefined &&
+    guestFromConnections === 0
+  ) {
+    const lastConn = parseMeaningfulTimestampMs(
+      session.LastGuestConnectedEventTime ?? guestInfo.LastGuestConnectedEventTime,
+    );
+    if (lastConn !== undefined) {
+      const lastDisc = parseMeaningfulTimestampMs(
+        session.LastGuestDisconnectedEventTime ?? guestInfo.LastGuestDisconnectedEventTime,
+      );
+      guestConnectedFromTimestamps = lastDisc === undefined ? true : lastConn > lastDisc;
+    }
+  }
+
+  const guestCount = Math.max(
+    explicitGuestCount ?? 0,
+    guestFromConnections,
+    guestConnectedFromTimestamps ? 1 : 0,
+  );
+  const hostCount = Math.max(explicitHostCount ?? 0, hostFromConnections);
 
   const groupSource: SessionGroupFields = {
     SessionGroupPath: pickString(

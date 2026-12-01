@@ -18,11 +18,33 @@ export type ScreenConnectClientConfig = Pick<
   maxResponseBytes?: number;
 };
 
+export type EffectiveOrigin = {
+  value: string;
+  source: 'configured' | 'default_base_url';
+};
+
+/**
+ * Resolve the Origin header sent to the ScreenConnect RESTful API Manager extension.
+ * ScreenConnect's Service.ashx returns "Invalid anti-forgery token" on some POST
+ * methods (notably SendCommandToSession) when the Origin header is absent, even
+ * when RESTfulAllowedOrigin is blank in the extension settings.
+ */
+export function resolveEffectiveOrigin(
+  baseUrl: string,
+  configuredOrigin?: string,
+): EffectiveOrigin {
+  const trimmed = configuredOrigin?.trim();
+  if (trimmed) {
+    return { value: trimmed, source: 'configured' };
+  }
+  return { value: new URL(baseUrl).origin, source: 'default_base_url' };
+}
+
 export class ScreenConnectClient {
   private readonly baseUrl: string;
   private readonly extensionId: string;
   private readonly apiSecret: string;
-  private readonly origin?: string;
+  private readonly origin: EffectiveOrigin;
   private readonly timeoutMs: number;
   private readonly maxResponseBytes: number;
 
@@ -30,9 +52,13 @@ export class ScreenConnectClient {
     this.baseUrl = config.baseUrl.replace(/\/+$/, '');
     this.extensionId = config.extensionId;
     this.apiSecret = config.apiSecret;
-    this.origin = config.origin;
+    this.origin = resolveEffectiveOrigin(this.baseUrl, config.origin);
     this.timeoutMs = config.timeoutMs;
     this.maxResponseBytes = config.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+  }
+
+  getEffectiveOrigin(): EffectiveOrigin {
+    return this.origin;
   }
 
   /** Invoke an extension method with a positional JSON array body. */
@@ -46,11 +72,9 @@ export class ScreenConnectClient {
       'Content-Type': 'application/json',
       Accept: 'application/json',
       CTRLAuthHeader: this.apiSecret,
+      Origin: this.origin.value,
       'User-Agent': USER_AGENT,
     };
-    if (this.origin) {
-      headers.Origin = this.origin;
-    }
 
     const controller = new AbortController();
     const timeoutMs = options.timeoutMs ?? this.timeoutMs;
